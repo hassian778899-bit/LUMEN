@@ -1,0 +1,6 @@
+{
+  "name": "Projector Lab",
+  "description": "Hardware research laboratory and native Android Kotlin/Jetpack Compose architecture for investigating smartphone optical and projection capabilities with zero additional hardware.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

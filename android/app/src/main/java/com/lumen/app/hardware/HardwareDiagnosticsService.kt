@@ -1,0 +1,171 @@
+package com.lumen.app.hardware
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.os.Build
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import com.lumen.app.core.RuntimeEnvironment
+
+data class CameraHardwareInfo(
+    val cameraId: String,
+    val lensFacing: String,
+    val hasFlash: Boolean,
+    val hardwareLevel: String,
+    val supportsTorchStrength: Boolean,
+    val maxTorchStrengthLevel: Int?
+)
+
+data class SensorHardwareInfo(
+    val name: String,
+    val vendor: String,
+    val typeName: String,
+    val maxRange: Float,
+    val resolution: Float
+)
+
+data class DeviceDiagnosticsReport(
+    val manufacturer: String,
+    val model: String,
+    val brand: String,
+    val androidRelease: String,
+    val sdkInt: Int,
+    val isEmulator: Boolean,
+    val environmentLabel: String,
+    val primaryAbi: String,
+    val screenWidthPx: Int,
+    val screenHeightPx: Int,
+    val densityDpi: Int,
+    val refreshRateHz: Float,
+    val hasRearFlash: Boolean,
+    val supportsUsbHost: Boolean,
+    val hasBluetooth: Boolean,
+    val cameras: List<CameraHardwareInfo>,
+    val sensors: List<SensorHardwareInfo>,
+    val projectionRealityNote: String
+)
+
+class HardwareDiagnosticsService(private val context: Context) {
+
+    fun collectRealDiagnostics(): DeviceDiagnosticsReport {
+        val runtime = RuntimeEnvironment.detect()
+        val (widthPx, heightPx, densityDpi, refreshRate) = readDisplayMetrics()
+        val cameras = inspectCameras()
+        val sensors = inspectSensors()
+        val pm = context.packageManager
+
+        return DeviceDiagnosticsReport(
+            manufacturer = runtime.manufacturer,
+            model = runtime.model,
+            brand = Build.BRAND,
+            androidRelease = runtime.androidRelease,
+            sdkInt = runtime.sdkInt,
+            isEmulator = runtime.isEmulator,
+            environmentLabel = runtime.environmentLabel,
+            primaryAbi = runtime.primaryAbi,
+            screenWidthPx = widthPx,
+            screenHeightPx = heightPx,
+            densityDpi = densityDpi,
+            refreshRateHz = refreshRate,
+            hasRearFlash = pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH) || cameras.any { it.hasFlash },
+            supportsUsbHost = pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST),
+            hasBluetooth = pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH),
+            cameras = cameras,
+            sensors = sensors,
+            projectionRealityNote = "A smartphone rear LED flashlight lacks a Spatial Light Modulator (SLM) and projection optics. It outputs diffuse light only and cannot project full-color video through software alone."
+        )
+    }
+
+    private data class DisplayInfo(
+        val widthPx: Int,
+        val heightPx: Int,
+        val densityDpi: Int,
+        val refreshRateHz: Float
+    )
+
+    private fun readDisplayMetrics(): DisplayInfo {
+        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            ?: return DisplayInfo(0, 0, context.resources.displayMetrics.densityDpi, 60f)
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.maximumWindowMetrics.bounds
+            val density = context.resources.displayMetrics.densityDpi
+            val refresh = runCatching { context.display?.refreshRate }.getOrNull() ?: 60f
+            DisplayInfo(bounds.width(), bounds.height(), density, refresh)
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            val display = windowManager.defaultDisplay
+            @Suppress("DEPRECATION")
+            display?.getRealMetrics(metrics)
+            DisplayInfo(
+                widthPx = metrics.widthPixels,
+                heightPx = metrics.heightPixels,
+                densityDpi = metrics.densityDpi,
+                refreshRateHz = display?.refreshRate ?: 60f
+            )
+        }
+    }
+
+    private fun inspectCameras(): List<CameraHardwareInfo> {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return emptyList()
+        val ids = try {
+            manager.cameraIdList
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return ids.mapNotNull { id ->
+            try {
+                val chars = manager.getCameraCharacteristics(id)
+                val facing = when (chars.get(CameraCharacteristics.LENS_FACING)) {
+                    CameraCharacteristics.LENS_FACING_BACK -> "Rear"
+                    CameraCharacteristics.LENS_FACING_FRONT -> "Front"
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> "External"
+                    else -> "Unknown"
+                }
+                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                val level = when (chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "FULL"
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "LEVEL_3"
+                    else -> "UNKNOWN"
+                }
+                val maxLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    chars.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL)
+                } else {
+                    null
+                }
+                val supportsStrength = (maxLevel ?: 1) > 1
+
+                CameraHardwareInfo(
+                    cameraId = id,
+                    lensFacing = facing,
+                    hasFlash = hasFlash,
+                    hardwareLevel = level,
+                    supportsTorchStrength = supportsStrength,
+                    maxTorchStrengthLevel = maxLevel
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun inspectSensors(): List<SensorHardwareInfo> {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return emptyList()
+        return sensorManager.getSensorList(Sensor.TYPE_ALL).map { sensor ->
+            SensorHardwareInfo(
+                name = sensor.name,
+                vendor = sensor.vendor,
+                typeName = sensor.stringType.ifBlank { "type_${sensor.type}" },
+                maxRange = sensor.maximumRange,
+                resolution = sensor.resolution
+            )
+        }
+    }
+}
