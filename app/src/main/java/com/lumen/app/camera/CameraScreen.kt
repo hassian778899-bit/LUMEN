@@ -1,9 +1,11 @@
 package com.lumen.app.camera
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -23,10 +25,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,12 +72,14 @@ import com.lumen.app.ui.theme.LumenDim
 import com.lumen.app.ui.theme.LumenError
 import com.lumen.app.ui.theme.LumenMuted
 import com.lumen.app.ui.theme.LumenPurple
+import com.lumen.app.ui.theme.LumenReady
 import com.lumen.app.ui.theme.LumenSurface
 import com.lumen.app.ui.theme.LumenText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -89,48 +95,39 @@ fun CameraScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var permissionDenied by remember { mutableStateOf(false) }
     var useRearCamera by remember { mutableStateOf(true) }
     var bindError by remember { mutableStateOf<String?>(null) }
     var savedNote by remember { mutableStateOf<String?>(null) }
+    var photoSavedNote by remember { mutableStateOf<String?>(null) }
     var lastLuma by remember { mutableStateOf<Double?>(null) }
     var pickedPreview by remember { mutableStateOf<ImageBitmap?>(null) }
     var analysisResult by remember { mutableStateOf<FrameAnalysisResult?>(null) }
     var photoStatus by remember { mutableStateOf<String?>(null) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
     val previewView = remember(context) { PreviewView(context) }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val scope = rememberCoroutineScope()
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasPermission = granted
+        permissionDenied = !granted
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        photoSavedNote = null
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val original = BitmapFactory.decodeStream(stream) ?: return@use null
-                        val longest = max(original.width, original.height)
-                        val scaled = if (longest > 640) {
-                            val ratio = 640f / longest.toFloat()
-                            Bitmap.createScaledBitmap(
-                                original,
-                                (original.width * ratio).roundToInt().coerceAtLeast(1),
-                                (original.height * ratio).roundToInt().coerceAtLeast(1),
-                                true
-                            )
-                        } else {
-                            original
-                        }
-                        val stats = CameraFrameAnalyzer.analyzeBitmap(scaled, step = 2)
-                        Pair(scaled.asImageBitmap(), stats)
-                    }
-                }.getOrNull()
+                decodeSampledBitmap(context.contentResolver, uri, maxDimension = 640)?.let { scaled ->
+                    val stats = CameraFrameAnalyzer.analyzeBitmap(scaled, step = 2)
+                    Pair(scaled.asImageBitmap(), stats)
+                }
             }
             if (loaded != null) {
                 pickedPreview = loaded.first
@@ -142,18 +139,21 @@ fun CameraScreen(
         }
     }
 
-    DisposableEffect(context) {
+    DisposableEffect(Unit) {
         onDispose {
-            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
+            runCatching { cameraProviderRef?.unbindAll() }
+            analysisExecutor.shutdown()
         }
     }
 
     LaunchedEffect(hasPermission, useRearCamera) {
         if (!hasPermission) return@LaunchedEffect
+        lastLuma = null
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
                 val provider = future.get()
+                cameraProviderRef = provider
                 val selector = if (useRearCamera) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 if (!provider.hasCamera(selector)) {
                     provider.unbindAll()
@@ -164,9 +164,12 @@ fun CameraScreen(
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build().also {
-                        it.setAnalyzer(ContextCompat.getMainExecutor(context)) { image ->
+                        it.setAnalyzer(analysisExecutor) { image ->
                             try {
-                                lastLuma = CameraFrameAnalyzer.sampleYPlaneLuminance(image.planes[0].buffer)
+                                val sample = CameraFrameAnalyzer.sampleYPlaneLuminance(image.planes[0].buffer)
+                                if (sample != null) {
+                                    lastLuma = sample
+                                }
                             } finally {
                                 image.close()
                             }
@@ -210,8 +213,13 @@ fun CameraScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Camera permission needed", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "LUMEN needs camera access to preview your real front/rear sensors and measure actual frame luminance.",
-                            style = MaterialTheme.typography.bodySmall
+                            if (permissionDenied) {
+                                "Camera permission was denied. Enable it in Android App Settings, or analyze a saved photo below."
+                            } else {
+                                "LUMEN needs camera access to preview your real front/rear sensors and measure actual frame luminance."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (permissionDenied) LumenError else LumenMuted
                         )
                         Button(
                             onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
@@ -277,12 +285,12 @@ fun CameraScreen(
                 }
                 savedNote?.let {
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = LumenPurple)
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = LumenReady)
                 }
             }
         }
 
-        // Zero-permission Photo Picker image analysis (parity with web app)
+        // Zero-permission Photo Picker image analysis
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -316,6 +324,46 @@ fun CameraScreen(
                             MetricTile(Modifier.weight(1f), "Contrast", "%.1f:1".format(stats.contrastRatio))
                             MetricTile(Modifier.weight(1f), "Sharp", "%.0f".format(stats.sharpnessLaplacianVariance))
                         }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val params = JSONObject()
+                                        .put("width", stats.width)
+                                        .put("height", stats.height)
+                                    val metrics = JSONObject()
+                                        .put("meanLuminance", stats.meanLuminance)
+                                        .put("contrastRatio", stats.contrastRatio)
+                                        .put("sharpnessLaplacianVariance", stats.sharpnessLaplacianVariance)
+                                    repository.insert(
+                                        ExperimentEntity(
+                                            timestampMs = System.currentTimeMillis(),
+                                            deviceManufacturer = Build.MANUFACTURER,
+                                            deviceModel = Build.MODEL,
+                                            androidVersion = "Android ${Build.VERSION.RELEASE}",
+                                            module = "Camera",
+                                            title = "Image Frame Analysis (${stats.width}×${stats.height})",
+                                            opticalStage = OpticalStage.CAMERA_CAPTURE.name,
+                                            dataSource = "Photo Picker Image",
+                                            parametersJson = params.toString(),
+                                            measurementsJson = metrics.toString(),
+                                            physicalConstraintNote = "Computed locally from decoded image luminance.",
+                                            conclusion = "Luma ${"%.1f".format(stats.meanLuminance)}, contrast ${"%.1f:1".format(stats.contrastRatio)}, sharpness ${"%.0f".format(stats.sharpnessLaplacianVariance)}."
+                                        )
+                                    )
+                                    photoSavedNote = "Saved image analysis to History."
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("camera_save_photo_analysis_button")
+                        ) {
+                            Icon(Icons.Outlined.Save, contentDescription = null, tint = LumenText)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Save Analysis to History", color = LumenText)
+                        }
+                        photoSavedNote?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = LumenReady)
+                        }
                     }
                     Button(
                         onClick = {
@@ -329,7 +377,7 @@ fun CameraScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = LumenPurple)
                     ) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = null)
-                        Spacer(modifier = Modifier.padding(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text("Analyze Real Image")
                     }
                 }
@@ -337,6 +385,47 @@ fun CameraScreen(
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+private fun decodeSampledBitmap(
+    resolver: ContentResolver,
+    uri: Uri,
+    maxDimension: Int
+): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        } ?: return null
+
+        val longest = max(bounds.outWidth, bounds.outHeight)
+        if (longest <= 0) return null
+
+        var sample = 1
+        while (longest / sample > maxDimension) {
+            sample *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        val decodedLongest = max(decoded.width, decoded.height)
+        if (decodedLongest > maxDimension) {
+            val ratio = maxDimension.toFloat() / decodedLongest.toFloat()
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).roundToInt().coerceAtLeast(1),
+                (decoded.height * ratio).roundToInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            decoded
+        }
+    } catch (_: Throwable) {
+        null
     }
 }
 

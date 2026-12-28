@@ -18,6 +18,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,6 +32,7 @@ import com.lumen.app.camera.CameraScreen
 import com.lumen.app.connectivity.ConnectScreen
 import com.lumen.app.display.DisplayScreen
 import com.lumen.app.experiments.DiagnosticsScreen
+import com.lumen.app.experiments.ExperimentCenterScreen
 import com.lumen.app.experiments.FeasibilityScreen
 import com.lumen.app.experiments.FlashlightScreen
 import com.lumen.app.experiments.HistoryScreen
@@ -54,6 +56,7 @@ sealed class LumenRoute(val route: String) {
     data object Display : LumenRoute("lab/display")
     data object Diagnostics : LumenRoute("lab/diagnostics")
     data object Feasibility : LumenRoute("lab/feasibility")
+    data object ExperimentCenter : LumenRoute("lab/experiment_center")
 }
 
 private data class BottomTab(
@@ -76,6 +79,10 @@ fun LumenAppShell(container: AppContainer) {
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: LumenRoute.Home.route
     val showBottomBar = currentRoute in bottomTabs.map { it.route }
+
+    LaunchedEffect(Unit) {
+        container.updateService.checkForUpdates()
+    }
 
     Scaffold(
         containerColor = LumenBlack,
@@ -121,11 +128,13 @@ fun LumenAppShell(container: AppContainer) {
                 HomeScreen(
                     diagnosticsService = container.diagnosticsService,
                     repository = container.experimentRepository,
+                    updateService = container.updateService,
                     onNavigate = { navController.navigate(it) }
                 )
             }
             composable(LumenRoute.Connect.route) {
                 ConnectScreen(
+                    senderServer = container.senderServer,
                     bluetoothService = container.bluetoothService,
                     usbService = container.usbService
                 )
@@ -140,7 +149,10 @@ fun LumenAppShell(container: AppContainer) {
                 HistoryScreen(repository = container.experimentRepository)
             }
             composable(LumenRoute.Settings.route) {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(
+                    updateService = container.updateService,
+                    onBack = { navController.popBackStack() }
+                )
             }
             composable(LumenRoute.Flashlight.route) {
                 FlashlightScreen(
@@ -169,7 +181,18 @@ fun LumenAppShell(container: AppContainer) {
                 )
             }
             composable(LumenRoute.Feasibility.route) {
-                FeasibilityScreen(onBack = { navController.popBackStack() })
+                FeasibilityScreen(
+                    diagnosticsService = container.diagnosticsService,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(LumenRoute.ExperimentCenter.route) {
+                ExperimentCenterScreen(
+                    diagnosticsService = container.diagnosticsService,
+                    repository = container.experimentRepository,
+                    onNavigate = { navController.navigate(it) },
+                    onBack = { navController.popBackStack() }
+                )
             }
         }
     }

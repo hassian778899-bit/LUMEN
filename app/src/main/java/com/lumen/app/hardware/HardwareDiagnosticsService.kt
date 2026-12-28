@@ -9,7 +9,10 @@ import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import com.lumen.app.connectivity.LocalNetworkInspector
+import com.lumen.app.connectivity.NetworkDiagnosticsInfo
 import com.lumen.app.core.RuntimeEnvironment
+import com.lumen.app.experiments.FeasibilityModel
 
 data class CameraHardwareInfo(
     val cameraId: String,
@@ -17,7 +20,16 @@ data class CameraHardwareInfo(
     val hasFlash: Boolean,
     val hardwareLevel: String,
     val supportsTorchStrength: Boolean,
-    val maxTorchStrengthLevel: Int?
+    val maxTorchStrengthLevel: Int?,
+    val focalLengthsMm: List<Float> = emptyList(),
+    val apertures: List<Float> = emptyList(),
+    val sensorPhysicalWidthMm: Float? = null,
+    val sensorPhysicalHeightMm: Float? = null,
+    val pixelArrayWidth: Int? = null,
+    val pixelArrayHeight: Int? = null,
+    val horizontalFovDeg: Double? = null,
+    val verticalFovDeg: Double? = null,
+    val aeFpsRanges: List<String> = emptyList()
 )
 
 data class SensorHardwareInfo(
@@ -46,16 +58,21 @@ data class DeviceDiagnosticsReport(
     val hasBluetooth: Boolean,
     val cameras: List<CameraHardwareInfo>,
     val sensors: List<SensorHardwareInfo>,
+    val networkInfo: NetworkDiagnosticsInfo? = null,
     val projectionRealityNote: String
 )
 
-class HardwareDiagnosticsService(private val context: Context) {
+class HardwareDiagnosticsService(
+    private val context: Context,
+    private val networkInspector: LocalNetworkInspector = LocalNetworkInspector(context)
+) {
 
     fun collectRealDiagnostics(): DeviceDiagnosticsReport {
         val runtime = RuntimeEnvironment.detect()
         val (widthPx, heightPx, densityDpi, refreshRate) = readDisplayMetrics()
         val cameras = inspectCameras()
         val sensors = inspectSensors()
+        val network = runCatching { networkInspector.collectNetworkInfo() }.getOrNull()
         val pm = context.packageManager
 
         return DeviceDiagnosticsReport(
@@ -76,6 +93,7 @@ class HardwareDiagnosticsService(private val context: Context) {
             hasBluetooth = pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH),
             cameras = cameras,
             sensors = sensors,
+            networkInfo = network,
             projectionRealityNote = "A smartphone rear LED flashlight lacks a Spatial Light Modulator (SLM) and projection optics. It outputs diffuse light only and cannot project full-color video through software alone."
         )
     }
@@ -111,6 +129,9 @@ class HardwareDiagnosticsService(private val context: Context) {
         }
     }
 
+    /**
+     * Reads Camera2 static metadata only — never opens the camera or activates the flashlight.
+     */
     private fun inspectCameras(): List<CameraHardwareInfo> {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return emptyList()
         val ids = try {
@@ -142,13 +163,37 @@ class HardwareDiagnosticsService(private val context: Context) {
                 }
                 val supportsStrength = (maxLevel ?: 1) > 1
 
+                val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()
+                val apertures = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.toList().orEmpty()
+                val physSize = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+                val pixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+                val primaryFocal = focalLengths.firstOrNull()?.toDouble()
+                val hFov = if (physSize != null && primaryFocal != null && primaryFocal > 0.0) {
+                    FeasibilityModel.computeFovDegrees(physSize.width.toDouble(), primaryFocal)
+                } else null
+                val vFov = if (physSize != null && primaryFocal != null && primaryFocal > 0.0) {
+                    FeasibilityModel.computeFovDegrees(physSize.height.toDouble(), primaryFocal)
+                } else null
+                val fpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                    ?.map { "[${it.lower},${it.upper}]" }
+                    .orEmpty()
+
                 CameraHardwareInfo(
                     cameraId = id,
                     lensFacing = facing,
                     hasFlash = hasFlash,
                     hardwareLevel = level,
                     supportsTorchStrength = supportsStrength,
-                    maxTorchStrengthLevel = maxLevel
+                    maxTorchStrengthLevel = maxLevel,
+                    focalLengthsMm = focalLengths,
+                    apertures = apertures,
+                    sensorPhysicalWidthMm = physSize?.width,
+                    sensorPhysicalHeightMm = physSize?.height,
+                    pixelArrayWidth = pixelArray?.width,
+                    pixelArrayHeight = pixelArray?.height,
+                    horizontalFovDeg = hFov,
+                    verticalFovDeg = vFov,
+                    aeFpsRanges = fpsRanges
                 )
             } catch (_: Exception) {
                 null

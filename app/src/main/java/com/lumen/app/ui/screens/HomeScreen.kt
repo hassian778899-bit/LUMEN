@@ -1,5 +1,7 @@
 package com.lumen.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,12 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -24,6 +27,9 @@ import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.Monitor
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -37,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,15 +58,21 @@ import com.lumen.app.ui.theme.LumenPurple
 import com.lumen.app.ui.theme.LumenReady
 import com.lumen.app.ui.theme.LumenSurface
 import com.lumen.app.ui.theme.LumenText
+import com.lumen.app.update.AppUpdateParser
+import com.lumen.app.update.AppUpdateService
+import com.lumen.app.update.UpdateCheckResult
 
 @Composable
 fun HomeScreen(
     diagnosticsService: HardwareDiagnosticsService,
     repository: ExperimentRepository,
+    updateService: AppUpdateService,
     onNavigate: (String) -> Unit
 ) {
     val report = remember { diagnosticsService.collectRealDiagnostics() }
     val experiments by repository.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+    val updateState by updateService.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = Modifier
@@ -86,6 +99,54 @@ fun HomeScreen(
                     modifier = Modifier.testTag("home_settings_button")
                 ) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = LumenMuted)
+                }
+            }
+        }
+
+        val available = updateState as? UpdateCheckResult.UpdateAvailable
+        if (available != null) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_update_banner"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    border = BorderStroke(1.dp, LumenPurple)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = LumenPurple)
+                            Text(
+                                "Update available: ${available.release.versionTag}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        Text(
+                            available.release.releaseNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3
+                        )
+                        Button(
+                            onClick = {
+                                val url = available.release.downloadUrl
+                                if (AppUpdateParser.isSafeHttpsUrl(url)) {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("home_update_now_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = LumenPurple)
+                        ) {
+                            Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (available.release.isDirectApk) "Update Now (APK)" else "Open Release")
+                        }
+                    }
                 }
             }
         }
@@ -145,10 +206,20 @@ fun HomeScreen(
         item {
             ActionCard(
                 modifier = Modifier.testTag("home_feasibility_card"),
-                title = "Optical feasibility lab",
-                subtitle = "Separate display reception from actual wall projection.",
+                title = "Optical projection lab",
+                subtitle = "Investigate Paths A–D and 5-stage validation.",
                 icon = Icons.Outlined.Science,
                 onClick = { onNavigate(LumenRoute.Feasibility.route) }
+            )
+        }
+
+        item {
+            ActionCard(
+                modifier = Modifier.testTag("home_experiment_center_card"),
+                title = "Experiment control center",
+                subtitle = "Run protocols, log observations, and save reports.",
+                icon = Icons.Outlined.Assignment,
+                onClick = { onNavigate(LumenRoute.ExperimentCenter.route) }
             )
         }
 

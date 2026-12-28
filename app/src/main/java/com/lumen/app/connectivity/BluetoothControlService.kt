@@ -51,10 +51,11 @@ class BluetoothControlService(private val context: Context) {
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     }
                     device?.let { d ->
+                        val address = runCatching { d.address }.getOrNull() ?: return@let
                         val entry = DiscoveredBluetoothDevice(
                             name = runCatching { d.name }.getOrNull().orEmpty().ifBlank { "Unnamed device" },
-                            address = d.address,
-                            bonded = d.bondState == BluetoothDevice.BOND_BONDED
+                            address = address,
+                            bonded = runCatching { d.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
                         )
                         val existing = _devices.value.filterNot { it.address == entry.address }
                         _devices.value = existing + entry
@@ -68,7 +69,7 @@ class BluetoothControlService(private val context: Context) {
     }
 
     fun isSupported(): Boolean = adapter != null
-    fun isEnabled(): Boolean = adapter?.isEnabled == true
+    fun isEnabled(): Boolean = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
 
     fun requiredPermissions(): Array<String> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -85,14 +86,15 @@ class BluetoothControlService(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun startDiscovery(): Result<Unit> {
         val bt = adapter ?: return Result.failure(IllegalStateException("Bluetooth adapter unavailable."))
-        if (!bt.isEnabled) return Result.failure(IllegalStateException("Enable Bluetooth in Android Settings first."))
+        if (!isEnabled()) return Result.failure(IllegalStateException("Enable Bluetooth in Android Settings first."))
         if (!hasPermissions()) return Result.failure(SecurityException("Bluetooth discovery permission not granted."))
 
         return runCatching {
-            val paired = bt.bondedDevices.orEmpty().map {
+            val paired = bt.bondedDevices.orEmpty().mapNotNull { dev ->
+                val addr = runCatching { dev.address }.getOrNull() ?: return@mapNotNull null
                 DiscoveredBluetoothDevice(
-                    name = it.name.orEmpty().ifBlank { "Paired device" },
-                    address = it.address,
+                    name = runCatching { dev.name }.getOrNull().orEmpty().ifBlank { "Paired device" },
+                    address = addr,
                     bonded = true
                 )
             }

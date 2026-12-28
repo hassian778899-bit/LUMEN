@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LUMEN Laptop Screen Sender</title>
+  <style>
+    :root {
+      --bg: #050a10;
+      --surface: #0f1622;
+      --surface-2: #161f30;
+      --border: #243248;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --purple: #a855f7;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --cyan: #22d3ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 0 4px rgba(148,163,184,0.15);
+    }
+    .dot.live { background: var(--green); box-shadow: 0 0 12px rgba(34,197,94,0.6); }
+    .dot.paired { background: var(--cyan); box-shadow: 0 0 12px rgba(34,211,238,0.5); }
+    .dot.err { background: var(--red); }
+    h1 { font-size: 20px; margin: 0; letter-spacing: 0.4px; }
+    .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .badge {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(34,197,94,0.4); }
+    .badge.warn { color: var(--amber); border-color: rgba(245,158,11,0.4); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .card h2 { font-size: 14px; margin: 0 0 10px 0; color: #e2e8f0; text-transform: uppercase; letter-spacing: 0.8px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+    input[type="text"], select {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 15px;
+      min-width: 140px;
+    }
+    input[type="text"].pin {
+      letter-spacing: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 18px;
+      font-weight: 700;
+      width: 170px;
+      text-align: center;
+    }
+    input[type="range"] { width: 150px; accent-color: var(--purple); }
+    button {
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      color: white;
+      background: var(--purple);
+      transition: opacity 0.15s ease;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+    button.danger { background: var(--red); }
+    button.success { background: #16a34a; }
+    .banner {
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .banner.err { background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.4); color: #fecaca; }
+    .banner.warn { background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.4); color: #fde68a; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+    }
+    .stat {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .stat .v { font-size: 17px; font-weight: 700; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    video {
+      width: 100%;
+      max-height: 360px;
+      border-radius: 10px;
+      background: #02050a;
+      border: 1px solid var(--border);
+      object-fit: contain;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.45; }
+    .check { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; padding-bottom: 10px; color: var(--text); font-size: 13px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div id="statusDot" class="dot"></div>
+        <div>
+          <h1>LUMEN Local Screen Sender</h1>
+          <div class="sub">Authenticated local Wi-Fi / USB WebSocket stream &bull; No cloud server</div>
+        </div>
+      </div>
+      <div id="statusBadge" class="badge">Disconnected</div>
+    </header>
+
+    <div id="secureCtxWarn" class="banner warn">
+      <strong>Screen capture requires a secure browser origin.</strong>
+      Your browser blocks <code>getDisplayMedia()</code> on plain <code>http://</code> LAN addresses.
+      Open the <strong>HTTPS</strong> URL shown on your phone (<code>https://&lt;phone-ip&gt;:8443</code>) or connect via USB with <code>adb reverse tcp:8080 tcp:8080</code> and open <code>http://localhost:8080</code>.
+    </div>
+
+    <div id="errorBanner" class="banner err"></div>
+
+    <div class="card">
+      <h2>1. Pair with Phone</h2>
+      <div class="row">
+        <label>
+          6-Digit Pairing PIN
+          <input id="pinInput" class="pin" type="text" maxlength="6" inputmode="numeric" placeholder="000000" />
+        </label>
+        <button id="pairBtn" type="button">Pair &amp; Connect</button>
+        <button id="unpairBtn" type="button" class="secondary" disabled>Disconnect</button>
+      </div>
+      <div class="hint">
+        Enter the 6-digit PIN shown inside LUMEN &rarr; Connect. The PIN stays local and exchanges for a one-time 256-bit WebSocket session token.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Screen Capture &amp; Encoding</h2>
+      <div class="row" style="margin-bottom: 12px;">
+        <label>
+          Max Height
+          <select id="resSelect">
+            <option value="480">480p (fast)</option>
+            <option value="720" selected>720p (balanced)</option>
+            <option value="1080">1080p (sharp)</option>
+          </select>
+        </label>
+        <label>
+          Target FPS
+          <select id="fpsSelect">
+            <option value="5">5 fps</option>
+            <option value="10">10 fps</option>
+            <option value="15" selected>15 fps</option>
+            <option value="24">24 fps</option>
+            <option value="30">30 fps</option>
+          </select>
+        </label>
+        <label>
+          JPEG Quality: <span id="qualityVal">0.68</span>
+          <input id="qualityRange" type="range" min="0.40" max="0.90" step="0.02" value="0.68" />
+        </label>
+        <label class="check">
+          <input id="autoReconnect" type="checkbox" checked />
+          Auto-reconnect
+        </label>
+      </div>
+      <div class="row">
+        <button id="startBtn" type="button" class="success" disabled>Start Screen Share</button>
+        <button id="pauseBtn" type="button" class="secondary" disabled>Pause</button>
+        <button id="stopBtn" type="button" class="danger" disabled>Stop Share</button>
+      </div>
+      <div class="hint">
+        You will choose a screen, window, or tab in your browser's permission prompt. Video frames are sent directly to your phone as binary JPEG frames with a sender timestamp for latency estimation.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Live Transmission Statistics</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">Sent FPS</div><div id="statFps" class="v">0.0</div></div>
+        <div class="stat"><div class="k">Resolution</div><div id="statRes" class="v">--</div></div>
+        <div class="stat"><div class="k">Avg Frame</div><div id="statKb" class="v">--</div></div>
+        <div class="stat"><div class="k">RTT (Ping)</div><div id="statRtt" class="v">--</div></div>
+        <div class="stat"><div class="k">Dropped</div><div id="statDrop" class="v">0</div></div>
+        <div class="stat"><div class="k">Sent Total</div><div id="statMb" class="v">0.0 MB</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Local Capture Preview</h2>
+      <video id="preview" autoplay muted playsinline></video>
+      <canvas id="captureCanvas" style="display:none;"></canvas>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const pinInput = $("pinInput");
+      const pairBtn = $("pairBtn");
+      const unpairBtn = $("unpairBtn");
+      const startBtn = $("startBtn");
+      const pauseBtn = $("pauseBtn");
+      const stopBtn = $("stopBtn");
+      const resSelect = $("resSelect");
+      const fpsSelect = $("fpsSelect");
+      const qualityRange = $("qualityRange");
+      const qualityVal = $("qualityVal");
+      const autoReconnect = $("autoReconnect");
+      const preview = $("preview");
+      const canvas = $("captureCanvas");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const errorBanner = $("errorBanner");
+      const secureCtxWarn = $("secureCtxWarn");
+      const statusDot = $("statusDot");
+      const statusBadge = $("statusBadge");
+
+      let sessionToken = null;
+      let ws = null;
+      let mediaStream = null;
+      let isStreaming = false;
+      let isPaused = false;
+      let captureTimer = null;
+      let pingTimer = null;
+      let reconnectTimer = null;
+      let reconnectAttempt = 0;
+      let encodingBusy = false;
+      let manualDisconnect = false;
+
+      let framesSentWindow = 0;
+      let bytesSentWindow = 0;
+      let totalBytesSent = 0;
+      let droppedFrames = 0;
+      let lastStatsTs = performance.now();
+      let lastRttMs = null;
+
+      function showError(msg) {
+        errorBanner.textContent = msg;
+        errorBanner.classList.add("show");
+      }
+
+      function clearError() {
+        errorBanner.textContent = "";
+        errorBanner.classList.remove("show");
+      }
+
+      function setStatus(label, mode) {
+        statusBadge.textContent = label;
+        statusBadge.className = "badge" + (mode === "live" || mode === "paired" ? " ok" : mode === "warn" ? " warn" : "");
+        statusDot.className = "dot" + (mode ? " " + mode : "");
+      }
+
+      function updateButtons() {
+        const connected = ws && ws.readyState === WebSocket.OPEN;
+        pairBtn.disabled = !!connected;
+        unpairBtn.disabled = !sessionToken && !connected;
+        startBtn.disabled = !connected || isStreaming;
+        pauseBtn.disabled = !isStreaming;
+        pauseBtn.textContent = isPaused ? "Resume" : "Pause";
+        stopBtn.disabled = !isStreaming && !mediaStream;
+      }
+
+      function checkSecureContext() {
+        const supported = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+        if (!window.isSecureContext || !supported) {
+          secureCtxWarn.classList.add("show");
+        }
+      }
+
+      function loadPinFromHash() {
+        const hash = window.location.hash || "";
+        const match = hash.match(/pin=(\d{6})/);
+        if (match) {
+          pinInput.value = match[1];
+          try {
+            history.replaceState(null, "", window.location.pathname);
+          } catch (_) {}
+        }
+      }
+
+      async function pair() {
+        clearError();
+        const pin = pinInput.value.replace(/\D/g, "").trim();
+        if (pin.length !== 6) {
+          showError("Please enter the 6-digit pairing PIN shown on your phone.");
+          return;
+        }
+        manualDisconnect = false;
+        pairBtn.disabled = true;
+        setStatus("Pairing...", "warn");
+        try {
+          const resp = await fetch("/api/pair", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pin })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.token) {
+            setStatus("Pair failed", "err");
+            showError(data.error || ("Pairing rejected (HTTP " + resp.status + ")."));
+            updateButtons();
+            return;
+          }
+          sessionToken = data.token;
+          reconnectAttempt = 0;
+          connectWebSocket();
+        } catch (err) {
+          setStatus("Network error", "err");
+          showError("Could not reach the phone receiver: " + (err && err.message ? err.message : String(err)));
+          updateButtons();
+        }
+      }
+
+      function connectWebSocket() {
+        if (!sessionToken) return;
+        closeSocketOnly();
+        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const url = proto + "//" + window.location.host + "/ws/stream?token=" + encodeURIComponent(sessionToken);
+        setStatus("Connecting...", "warn");
+        const socket = new WebSocket(url);
+        socket.binaryType = "arraybuffer";
+        ws = socket;
+
+        socket.onopen = () => {
+          reconnectAttempt = 0;
+          clearError();
+          setStatus(isStreaming ? (isPaused ? "Paused" : "Streaming") : "Paired", isStreaming ? "live" : "paired");
+          startPingLoop();
+          sendControl({ type: "hello", width: canvas.width || 0, height: canvas.height || 0, targetFps: Number(fpsSelect.value) });
+          updateButtons();
+        };
+
+        socket.onmessage = (event) => {
+          if (typeof event.data !== "string") return;
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === "pong" && typeof msg.t === "number") {
+              lastRttMs = Math.max(0, Math.round(performance.now() - msg.t));
+              $("statRtt").textContent = lastRttMs + " ms";
+            } else if (msg.type === "pause") {
+              if (isStreaming && !isPaused) {
+                isPaused = true;
+                setStatus("Paused (phone)", "warn");
+                updateButtons();
+              }
+            } else if (msg.type === "resume") {
+              if (isStreaming && isPaused) {
+                isPaused = false;
+                setStatus("Streaming", "live");
+                updateButtons();
+              }
+            } else if (msg.type === "disconnect") {
+              manualDisconnect = true;
+              disconnectAll("Disconnected by phone.");
+            }
+          } catch (_) {}
+        };
+
+        socket.onerror = () => {
+          if (!manualDisconnect) {
+            setStatus("Socket error", "err");
+          }
+        };
+
+        socket.onclose = (ev) => {
+          stopPingLoop();
+          ws = null;
+          updateButtons();
+          if (manualDisconnect) {
+            setStatus("Disconnected", "");
+            return;
+          }
+          if (ev.code === 1008) {
+            sessionToken = null;
+            stopCapture();
+            setStatus("Auth expired", "err");
+            showError("Session token was invalidated on the phone. Please re-pair with the current PIN.");
+            return;
+          }
+          setStatus("Disconnected", "warn");
+          if (autoReconnect.checked && sessionToken) {
+            const delay = Math.min(8000, 1000 * Math.pow(1.6, reconnectAttempt++));
+            showError("Connection interrupted. Reconnecting in " + (delay / 1000).toFixed(1) + "s...");
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => connectWebSocket(), delay);
+          } else {
+            showError("WebSocket closed (code " + ev.code + ").");
+          }
+        };
+      }
+
+      function sendControl(obj) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify(obj));
+        }
+      }
+
+      function startPingLoop() {
+        stopPingLoop();
+        pingTimer = setInterval(() => {
+          sendControl({ type: "ping", t: Math.round(performance.now()) });
+        }, 2000);
+      }
+
+      function stopPingLoop() {
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
+      }
+
+      function closeSocketOnly() {
+        clearTimeout(reconnectTimer);
+        stopPingLoop();
+        if (ws) {
+          const old = ws;
+          ws = null;
+          try { old.onclose = null; old.close(); } catch (_) {}
+        }
+      }
+
+      async function startCapture() {
+        clearError();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+          showError("Screen capture (getDisplayMedia) is unavailable in this browser or origin. Use HTTPS or http://localhost:8080.");
+          return;
+        }
+        try {
+          const maxH = Number(resSelect.value);
+          const fps = Number(fpsSelect.value);
+          mediaStream = await navigator.mediaDevices.getDisplayMedia({
+            video: {
+              frameRate: { ideal: fps, max: Math.max(fps, 30) },
+              height: { ideal: maxH, max: maxH }
+            },
+            audio: false
+          });
+          preview.srcObject = mediaStream;
+          await preview.play().catch(() => {});
+
+          const track = mediaStream.getVideoTracks()[0];
+          if (track) {
+            track.onended = () => stopCapture();
+          }
+
+          isStreaming = true;
+          isPaused = false;
+          framesSentWindow = 0;
+          bytesSentWindow = 0;
+          lastStatsTs = performance.now();
+          setStatus("Streaming", "live");
+          restartCaptureLoop();
+          updateButtons();
+        } catch (err) {
+          showError("Screen capture canceled or denied: " + (err && err.message ? err.message : String(err)));
+          stopCapture();
+        }
+      }
+
+      function restartCaptureLoop() {
+        if (captureTimer) {
+          clearInterval(captureTimer);
+          captureTimer = null;
+        }
+        if (!isStreaming) return;
+        const fps = Number(fpsSelect.value);
+        const intervalMs = Math.max(25, Math.round(1000 / fps));
+        captureTimer = setInterval(captureAndSendFrame, intervalMs);
+      }
+
+      function captureAndSendFrame() {
+        if (!isStreaming || isPaused) return;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        if (!preview.videoWidth || !preview.videoHeight) return;
+        if (encodingBusy) {
+          droppedFrames++;
+          $("statDrop").textContent = String(droppedFrames);
+          return;
+        }
+        // Backpressure protection: skip frame if socket buffer exceeds ~1 MB
+        if (ws.bufferedAmount > 1_048_576) {
+          droppedFrames++;
+          $("statDrop").textContent = String(droppedFrames);
+          return;
+        }
+
+        const maxH = Number(resSelect.value);
+        const scale = Math.min(1, maxH / preview.videoHeight);
+        const targetW = Math.max(2, Math.round(preview.videoWidth * scale) & ~1);
+        const targetH = Math.max(2, Math.round(preview.videoHeight * scale) & ~1);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+          sendControl({ type: "hello", width: targetW, height: targetH, targetFps: Number(fpsSelect.value) });
+        }
+
+        ctx.drawImage(preview, 0, 0, targetW, targetH);
+        const quality = Number(qualityRange.value);
+        encodingBusy = true;
+
+        canvas.toBlob((blob) => {
+          encodingBusy = false;
+          if (!blob || !ws || ws.readyState !== WebSocket.OPEN || !isStreaming || isPaused) return;
+          blob.arrayBuffer().then((jpegBuf) => {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            const packet = new Uint8Array(8 + jpegBuf.byteLength);
+            const dv = new DataView(packet.buffer);
+            const nowMs = Date.now();
+            dv.setUint32(0, Math.floor(nowMs / 4294967296));
+            dv.setUint32(4, nowMs >>> 0);
+            packet.set(new Uint8Array(jpegBuf), 8);
+            ws.send(packet.buffer);
+
+            framesSentWindow++;
+            bytesSentWindow += packet.byteLength;
+            totalBytesSent += packet.byteLength;
+            updateStatsIfDue(targetW, targetH);
+          }).catch(() => {});
+        }, "image/jpeg", quality);
+      }
+
+      function updateStatsIfDue(w, h) {
+        const now = performance.now();
+        const elapsed = (now - lastStatsTs) / 1000;
+        if (elapsed >= 0.8) {
+          const fps = framesSentWindow / elapsed;
+          const avgKb = framesSentWindow > 0 ? (bytesSentWindow / framesSentWindow / 1024) : 0;
+          $("statFps").textContent = fps.toFixed(1);
+          $("statRes").textContent = w + "x" + h;
+          $("statKb").textContent = avgKb.toFixed(0) + " KB";
+          $("statMb").textContent = (totalBytesSent / 1048576).toFixed(2) + " MB";
+          framesSentWindow = 0;
+          bytesSentWindow = 0;
+          lastStatsTs = now;
+        }
+      }
+
+      function togglePause() {
+        if (!isStreaming) return;
+        isPaused = !isPaused;
+        sendControl({ type: isPaused ? "pause" : "resume" });
+        setStatus(isPaused ? "Paused" : "Streaming", isPaused ? "warn" : "live");
+        updateButtons();
+      }
+
+      function stopCapture() {
+        isStreaming = false;
+        isPaused = false;
+        encodingBusy = false;
+        if (captureTimer) {
+          clearInterval(captureTimer);
+          captureTimer = null;
+        }
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+          mediaStream = null;
+        }
+        preview.srcObject = null;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          sendControl({ type: "bye" });
+          setStatus("Paired", "paired");
+        }
+        updateButtons();
+      }
+
+      function disconnectAll(reason) {
+        manualDisconnect = true;
+        stopCapture();
+        closeSocketOnly();
+        sessionToken = null;
+        setStatus("Disconnected", "");
+        if (reason) showError(reason);
+        updateButtons();
+      }
+
+      pairBtn.addEventListener("click", pair);
+      pinInput.addEventListener("keydown", (e) => { if (e.key === "Enter") pair(); });
+      unpairBtn.addEventListener("click", () => disconnectAll(""));
+      startBtn.addEventListener("click", startCapture);
+      pauseBtn.addEventListener("click", togglePause);
+      stopBtn.addEventListener("click", stopCapture);
+      fpsSelect.addEventListener("change", restartCaptureLoop);
+      qualityRange.addEventListener("input", () => { qualityVal.textContent = Number(qualityRange.value).toFixed(2); });
+      window.addEventListener("beforeunload", () => { stopCapture(); closeSocketOnly(); });
+
+      checkSecureContext();
+      loadPinFromHash();
+      updateButtons();
+    })();
+  </script>
+</body>
+</html>

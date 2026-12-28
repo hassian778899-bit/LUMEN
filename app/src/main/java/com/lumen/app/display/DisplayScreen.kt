@@ -74,24 +74,28 @@ fun DisplayScreen(
     val view = LocalView.current
     val activity = LocalContext.current as? Activity
     val scope = rememberCoroutineScope()
+    val originalBrightness = remember(activity) {
+        activity?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    }
 
-    DisposableEffect(view, maxBrightness) {
+    DisposableEffect(view, activity) {
         val prevKeep = view.keepScreenOn
         view.keepScreenOn = true
-        val window = activity?.window
-        val prevBrightness = window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        if (window != null && maxBrightness) {
-            val lp = window.attributes
-            lp.screenBrightness = 1.0f
-            window.attributes = lp
-        }
         onDispose {
             view.keepScreenOn = prevKeep
-            if (window != null) {
+            activity?.window?.let { window ->
                 val lp = window.attributes
-                lp.screenBrightness = prevBrightness
+                lp.screenBrightness = originalBrightness
                 window.attributes = lp
             }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(activity, maxBrightness) {
+        activity?.window?.let { window ->
+            val lp = window.attributes
+            lp.screenBrightness = if (maxBrightness) 1.0f else originalBrightness
+            window.attributes = lp
         }
     }
 

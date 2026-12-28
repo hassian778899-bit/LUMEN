@@ -63,4 +63,45 @@ class FeasibilityModelTest {
         assertFalse(vivo)
         assertEquals("DIFFUSE_ILLUMINATION", OpticalStage.DIFFUSE_ILLUMINATION.name)
     }
+
+    @Test
+    fun computeFovDegrees_matchesPinholeFormula() {
+        // 5.6 mm sensor width / 4.0 mm focal length -> 2 * atan(0.7) ~= 69.98 deg
+        val fov = FeasibilityModel.computeFovDegrees(sensorDimensionMm = 5.6, focalLengthMm = 4.0)
+        assertEquals(69.98, fov, 0.2)
+        assertEquals(0.0, FeasibilityModel.computeFovDegrees(0.0, 4.0), 0.001)
+        assertEquals(0.0, FeasibilityModel.computeFovDegrees(5.6, -1.0), 0.001)
+    }
+
+    @Test
+    fun validationStagesAndPaths_coverFiveStagesAndFourPaths() {
+        val stages = FeasibilityModel.buildValidationStages(hasFlash = true, hasDisplay = true)
+        assertEquals(5, stages.size)
+        assertEquals(MeasurementProvenance.MEASURED, stages[0].provenance)
+        assertEquals(MeasurementProvenance.UNMEASURED, stages[4].provenance)
+
+        val paths = FeasibilityModel.buildPathInvestigations(
+            hasRearFlash = true,
+            supportsTorchStrength = false,
+            screenWidthPx = 1080,
+            screenHeightPx = 2280,
+            rearFocalLengthMm = 3.8f,
+            rearFovDeg = 67.5
+        )
+        assertEquals(4, paths.size)
+        assertEquals("path_a", paths[0].id)
+        assertEquals("path_d", paths[3].id)
+        assertEquals(OpticalPathVerdict.NOT_CAPABLE, paths[0].verdict)
+        assertEquals(OpticalPathVerdict.RECEIVE_ONLY, paths[2].verdict)
+        assertTrue(paths[2].measuredFact.contains("67.5"))
+
+        assertEquals(
+            com.lumen.app.data.db.ExperimentOutcome.SUCCESSFUL,
+            com.lumen.app.data.db.ExperimentOutcome.fromStored("SUCCESSFUL")
+        )
+        assertEquals(
+            com.lumen.app.data.db.ExperimentOutcome.INCONCLUSIVE,
+            com.lumen.app.data.db.ExperimentOutcome.fromStored("UNKNOWN_OLD_VALUE")
+        )
+    }
 }

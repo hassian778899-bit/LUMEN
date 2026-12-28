@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FlashlightOn
@@ -85,10 +85,17 @@ fun LabHubScreen(
         ),
         LabEntry(
             LumenRoute.Feasibility.route,
-            "Optical Feasibility",
-            "Scientific 4-stage pipeline check and inverse-square illuminance math.",
-            "Physics model",
+            "Optical Projection Lab",
+            "Investigate Paths A–D, 5-stage scientific checklist, and illuminance math.",
+            "Physics lab",
             Icons.Outlined.Science
+        ),
+        LabEntry(
+            LumenRoute.ExperimentCenter.route,
+            "Experiment Control Center",
+            "Run structured protocols, log observations, and save full Room reports.",
+            "6 protocols",
+            Icons.Outlined.Assignment
         )
     )
 
