@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing or new release tag to attach APK (e.g. v1.0.3)"
+        required: true
+        default: "v1.0.3"
 
 permissions:
   contents: write
@@ -11,6 +17,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
     steps:
       - name: Checkout repository
@@ -25,15 +33,28 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore debug keystore
+      - name: Restore or generate debug keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               tr -d ' \t\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
               echo "Restored debug.keystore from debug.keystore.base64"
+            elif [ -n "$KEYSTORE_B64" ]; then
+              printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n' | base64 --decode > debug.keystore
+              echo "Restored debug.keystore from ANDROID_DEBUG_KEYSTORE_BASE64 secret"
             else
-              echo "ERROR: Neither debug.keystore nor debug.keystore.base64 found in repository root."
-              exit 1
+              echo "No keystore file or secret found; generating standard Android debug.keystore for CI build..."
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
           ls -lh debug.keystore
@@ -46,11 +67,12 @@ jobs:
 
       - name: Copy versioned APK
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          cp app/build/outputs/apk/debug/app-debug.apk "LUMEN-${TAG}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "LUMEN-${RELEASE_TAG}.apk"
+          ls -lh "LUMEN-${RELEASE_TAG}.apk"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: LUMEN-${{ github.ref_name }}.apk
+          tag_name: ${{ env.RELEASE_TAG }}
+          files: LUMEN-${{ env.RELEASE_TAG }}.apk
           generate_release_notes: true
