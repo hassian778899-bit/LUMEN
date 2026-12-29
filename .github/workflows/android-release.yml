@@ -27,9 +27,16 @@ jobs:
 
       - name: Restore debug keystore
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            tr -d ' \t\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              tr -d ' \t\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+              echo "Restored debug.keystore from debug.keystore.base64"
+            else
+              echo "ERROR: Neither debug.keystore nor debug.keystore.base64 found in repository root."
+              exit 1
+            fi
           fi
+          ls -lh debug.keystore
 
       - name: Make gradlew executable
         run: chmod +x gradlew
