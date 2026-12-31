@@ -14,13 +14,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.Monitor
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.SettingsOverscan
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -91,11 +92,18 @@ fun LabHubScreen(
             Icons.Outlined.Science
         ),
         LabEntry(
+            LumenRoute.ProjectionOptics.route,
+            "Projection Optics Mode",
+            "180° flip, keystone warp, inverse vignette, test grids & thin-lens focus calculator.",
+            "External lens",
+            Icons.Outlined.SettingsOverscan
+        ),
+        LabEntry(
             LumenRoute.ExperimentCenter.route,
             "Experiment Control Center",
             "Run structured protocols, log observations, and save full Room reports.",
             "6 protocols",
-            Icons.Outlined.Assignment
+            Icons.AutoMirrored.Outlined.Assignment
         )
     )
 

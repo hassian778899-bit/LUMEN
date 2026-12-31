@@ -12,11 +12,14 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,19 +30,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,7 +72,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lumen.app.core.OpticalStage
 import com.lumen.app.data.ExperimentRepository
+import com.lumen.app.data.ObservationStorage
 import com.lumen.app.data.db.ExperimentEntity
+import com.lumen.app.data.db.ExperimentOutcome
+import com.lumen.app.data.db.ObservationClass
 import com.lumen.app.ui.theme.JetBrainsMono
 import com.lumen.app.ui.theme.LumenBlack
 import com.lumen.app.ui.theme.LumenBorder
@@ -75,10 +86,12 @@ import com.lumen.app.ui.theme.LumenPurple
 import com.lumen.app.ui.theme.LumenReady
 import com.lumen.app.ui.theme.LumenSurface
 import com.lumen.app.ui.theme.LumenText
+import com.lumen.app.ui.theme.LumenWarning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -102,9 +115,15 @@ fun CameraScreen(
     var photoSavedNote by remember { mutableStateOf<String?>(null) }
     var lastLuma by remember { mutableStateOf<Double?>(null) }
     var pickedPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var savedPhotoPath by remember { mutableStateOf("") }
     var analysisResult by remember { mutableStateOf<FrameAnalysisResult?>(null) }
     var photoStatus by remember { mutableStateOf<String?>(null) }
+    var observationNotes by remember { mutableStateOf("") }
+    var selectedObsClass by remember { mutableStateOf(ObservationClass.BRIGHT_SPOT) }
+    var selectedArchId by remember { mutableStateOf("path_a") }
+    var selectedSourceLabel by remember { mutableStateOf("Photo Picker Image") }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var imageCaptureRef by remember { mutableStateOf<ImageCapture?>(null) }
 
     val previewView = remember(context) { PreviewView(context) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -124,15 +143,18 @@ fun CameraScreen(
         photoSavedNote = null
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                decodeSampledBitmap(context.contentResolver, uri, maxDimension = 640)?.let { scaled ->
+                decodeSampledBitmap(context.contentResolver, uri, maxDimension = 800)?.let { scaled ->
                     val stats = CameraFrameAnalyzer.analyzeBitmap(scaled, step = 2)
-                    Pair(scaled.asImageBitmap(), stats)
+                    val stored = ObservationStorage.saveObservationBitmap(context, scaled, "wall_pick").orEmpty()
+                    Triple(scaled.asImageBitmap(), stats, stored)
                 }
             }
             if (loaded != null) {
                 pickedPreview = loaded.first
                 analysisResult = loaded.second
-                photoStatus = "Analyzed real image (${loaded.second.width}×${loaded.second.height})"
+                savedPhotoPath = loaded.third
+                selectedSourceLabel = "Photo Picker Image"
+                photoStatus = "Loaded real photo (${loaded.second.width}×${loaded.second.height}). Classify what appeared on the wall below."
             } else {
                 photoStatus = "Unable to decode selected image."
             }
@@ -161,6 +183,10 @@ fun CameraScreen(
                     return@addListener
                 }
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val imageCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+                imageCaptureRef = imageCapture
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build().also {
@@ -176,12 +202,53 @@ fun CameraScreen(
                         }
                     }
                 provider.unbindAll()
-                provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture, analysis)
                 bindError = null
             } catch (e: Exception) {
                 bindError = e.message ?: "Unable to bind camera."
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun captureWallPhoto() {
+        val capture = imageCaptureRef ?: return
+        val tempFile = File(context.cacheDir, "capture_${System.currentTimeMillis()}.jpg")
+        val opts = ImageCapture.OutputFileOptions.Builder(tempFile).build()
+        photoStatus = "Capturing observation photo..."
+        photoSavedNote = null
+        capture.takePicture(
+            opts,
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    scope.launch {
+                        val loaded = withContext(Dispatchers.IO) {
+                            val bmp = decodeSampledFile(tempFile, maxDimension = 800)
+                            tempFile.delete()
+                            bmp?.let { scaled ->
+                                val stats = CameraFrameAnalyzer.analyzeBitmap(scaled, step = 2)
+                                val stored = ObservationStorage.saveObservationBitmap(context, scaled, "wall_cam").orEmpty()
+                                Triple(scaled.asImageBitmap(), stats, stored)
+                            }
+                        }
+                        if (loaded != null) {
+                            pickedPreview = loaded.first
+                            analysisResult = loaded.second
+                            savedPhotoPath = loaded.third
+                            selectedSourceLabel = "Vivo/Phone CameraX Capture"
+                            photoStatus = "Captured wall photo (${loaded.second.width}×${loaded.second.height}). Classify what you actually saw below."
+                        } else {
+                            photoStatus = "Captured file could not be decoded."
+                        }
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    tempFile.delete()
+                    photoStatus = "Capture failed: ${exception.message}"
+                }
+            }
+        )
     }
 
     LazyColumn(
@@ -198,7 +265,7 @@ fun CameraScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = LumenMuted)
                 }
-                Text("Camera Laboratory", style = MaterialTheme.typography.titleLarge)
+                Text("Camera & Observation Lab", style = MaterialTheme.typography.titleLarge)
             }
         }
 
@@ -214,9 +281,9 @@ fun CameraScreen(
                         Text("Camera permission needed", style = MaterialTheme.typography.titleSmall)
                         Text(
                             if (permissionDenied) {
-                                "Camera permission was denied. Enable it in Android App Settings, or analyze a saved photo below."
+                                "Camera permission was denied. Enable it in Android App Settings, or import a wall photo via Photo Picker below."
                             } else {
-                                "LUMEN needs camera access to preview your real front/rear sensors and measure actual frame luminance."
+                                "LUMEN needs camera access to preview real sensors, measure luminance, and capture wall observation photos."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (permissionDenied) LumenError else LumenMuted
@@ -234,7 +301,7 @@ fun CameraScreen(
                 AndroidView(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .height(270.dp)
                         .clip(RoundedCornerShape(16.dp)),
                     factory = { previewView }
                 )
@@ -242,22 +309,33 @@ fun CameraScreen(
             item {
                 bindError?.let { Text(it, color = LumenError, style = MaterialTheme.typography.bodySmall) }
                 Text(
-                    "Live Y-plane luminance: ${lastLuma?.let { "%.1f / 255".format(it) } ?: "Sampling..."}",
+                    "Live Y-plane luminance (relative, NOT lux): ${lastLuma?.let { "%.1f / 255".format(it) } ?: "Sampling..."}",
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { useRearCamera = !useRearCamera },
                         modifier = Modifier.testTag("camera_switch_lens_button")
                     ) {
-                        Text(if (useRearCamera) "Switch Front" else "Switch Rear", color = LumenText)
+                        Text(if (useRearCamera) "Front" else "Rear", color = LumenText)
                     }
                     Button(
+                        onClick = { captureWallPhoto() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("camera_capture_wall_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = LumenPurple)
+                    ) {
+                        Icon(Icons.Outlined.CameraAlt, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Capture Photo")
+                    }
+                    OutlinedButton(
                         enabled = lastLuma != null,
                         modifier = Modifier.testTag("camera_log_reading_button"),
                         onClick = {
-                            val luma = lastLuma ?: return@Button
+                            val luma = lastLuma ?: return@OutlinedButton
                             scope.launch {
                                 val metrics = JSONObject().put("meanYLuma", luma)
                                 val params = JSONObject().put("lens", if (useRearCamera) "rear" else "front")
@@ -273,15 +351,16 @@ fun CameraScreen(
                                         dataSource = "Physical Device API",
                                         parametersJson = params.toString(),
                                         measurementsJson = metrics.toString(),
-                                        physicalConstraintNote = "Measured live from CameraX Y-plane buffer.",
-                                        conclusion = "Recorded mean Y-plane luminance of ${"%.1f".format(luma)}."
+                                        physicalConstraintNote = "Relative CameraX Y-plane luminance only (not calibrated lux).",
+                                        conclusion = "Recorded mean Y-plane luminance of ${"%.1f".format(luma)}.",
+                                        architectureId = "path_c",
+                                        outcomeStatus = ExperimentOutcome.SUCCESSFUL.name
                                     )
                                 )
                                 savedNote = "Saved camera reading to History."
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = LumenPurple)
-                    ) { Text("Log Reading") }
+                        }
+                    ) { Text("Log", color = LumenText) }
                 }
                 savedNote?.let {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -290,7 +369,7 @@ fun CameraScreen(
             }
         }
 
-        // Zero-permission Photo Picker image analysis
+        // Wall observation documentation card (works with both CameraX capture and Photo Picker)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -299,15 +378,16 @@ fun CameraScreen(
                 border = BorderStroke(1.dp, LumenBorder)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Image Frame Analysis", style = MaterialTheme.typography.titleSmall)
+                    Text("Wall Observation Documentation", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        photoStatus ?: "Pick any real photo using Android Photo Picker to compute luminance, contrast ratio, and sharpness.",
-                        style = MaterialTheme.typography.bodySmall
+                        photoStatus ?: "Capture a wall photo above or pick one from another camera using Photo Picker. Photos never auto-claim projection.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumenMuted
                     )
                     pickedPreview?.let { bitmap ->
                         Image(
                             bitmap = bitmap,
-                            contentDescription = "Selected image for optical analysis",
+                            contentDescription = "Wall observation photo",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -324,48 +404,121 @@ fun CameraScreen(
                             MetricTile(Modifier.weight(1f), "Contrast", "%.1f:1".format(stats.contrastRatio))
                             MetricTile(Modifier.weight(1f), "Sharp", "%.0f".format(stats.sharpnessLaplacianVariance))
                         }
-                        OutlinedButton(
+
+                        Text("What actually appeared on the wall?", style = MaterialTheme.typography.labelMedium, color = LumenWarning)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                ObservationClass.BRIGHT_SPOT,
+                                ObservationClass.FLASHLIGHT_BEAM,
+                                ObservationClass.PROJECTED_LIGHT_PATTERN,
+                                ObservationClass.RECOGNIZABLE_ENLARGED_IMAGE
+                            ).forEach { obs ->
+                                FilterChip(
+                                    selected = selectedObsClass == obs,
+                                    onClick = { selectedObsClass = obs },
+                                    label = { Text(obs.label, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = if (obs.countsAsProjection) LumenReady.copy(alpha = 0.25f) else LumenWarning.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier.testTag("obs_class_${obs.name}")
+                                )
+                            }
+                        }
+
+                        Text("Which architecture was tested?", style = MaterialTheme.typography.labelMedium, color = LumenMuted)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "path_a" to "A: Flash",
+                                "path_b" to "B: Display",
+                                "path_c" to "C: Camera",
+                                "path_d" to "D: Other"
+                            ).forEach { (id, label) ->
+                                FilterChip(
+                                    selected = selectedArchId == id,
+                                    onClick = { selectedArchId = id },
+                                    label = { Text(label, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LumenPurple.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier.testTag("obs_arch_$id")
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = observationNotes,
+                            onValueChange = { observationNotes = it },
+                            label = { Text("Observation notes (distance, room light, lens used)") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("camera_obs_notes_input"),
+                            minLines = 2
+                        )
+
+                        Button(
                             onClick = {
                                 scope.launch {
                                     val params = JSONObject()
                                         .put("width", stats.width)
                                         .put("height", stats.height)
+                                        .put("source", selectedSourceLabel)
                                     val metrics = JSONObject()
                                         .put("meanLuminance", stats.meanLuminance)
                                         .put("contrastRatio", stats.contrastRatio)
                                         .put("sharpnessLaplacianVariance", stats.sharpnessLaplacianVariance)
+                                    val outcome = if (selectedObsClass.countsAsProjection) {
+                                        ExperimentOutcome.SUCCESSFUL
+                                    } else {
+                                        ExperimentOutcome.INCONCLUSIVE
+                                    }
                                     repository.insert(
                                         ExperimentEntity(
                                             timestampMs = System.currentTimeMillis(),
                                             deviceManufacturer = Build.MANUFACTURER,
                                             deviceModel = Build.MODEL,
                                             androidVersion = "Android ${Build.VERSION.RELEASE}",
-                                            module = "Camera",
-                                            title = "Image Frame Analysis (${stats.width}×${stats.height})",
-                                            opticalStage = OpticalStage.CAMERA_CAPTURE.name,
-                                            dataSource = "Photo Picker Image",
+                                            module = "Wall Observation",
+                                            title = "Observation: ${selectedObsClass.label}",
+                                            opticalStage = if (selectedObsClass.countsAsProjection) OpticalStage.WALL_PROJECTION.name else OpticalStage.DIFFUSE_ILLUMINATION.name,
+                                            dataSource = selectedSourceLabel,
                                             parametersJson = params.toString(),
                                             measurementsJson = metrics.toString(),
-                                            physicalConstraintNote = "Computed locally from decoded image luminance.",
-                                            conclusion = "Luma ${"%.1f".format(stats.meanLuminance)}, contrast ${"%.1f:1".format(stats.contrastRatio)}, sharpness ${"%.0f".format(stats.sharpnessLaplacianVariance)}."
+                                            physicalConstraintNote = "User-classified wall observation. Photos alone never prove projection without human verification.",
+                                            conclusion = "Classified as '${selectedObsClass.label}'. ${observationNotes.trim().ifBlank { "No notes entered." }}",
+                                            userObservations = observationNotes.trim(),
+                                            outcomeStatus = outcome.name,
+                                            observationClass = selectedObsClass.name,
+                                            photoPath = savedPhotoPath,
+                                            architectureId = selectedArchId
                                         )
                                     )
-                                    photoSavedNote = "Saved image analysis to History."
+                                    photoSavedNote = "Saved wall observation & photo to History."
                                 }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("camera_save_photo_analysis_button")
+                                .testTag("camera_save_photo_analysis_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = LumenPurple)
                         ) {
-                            Icon(Icons.Outlined.Save, contentDescription = null, tint = LumenText)
+                            Icon(Icons.Outlined.Save, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save Analysis to History", color = LumenText)
+                            Text("Save Observation to History")
                         }
                         photoSavedNote?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = LumenReady)
                         }
                     }
-                    Button(
+                    OutlinedButton(
                         onClick = {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -373,18 +526,32 @@ fun CameraScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("camera_analyze_photo_button"),
-                        colors = ButtonDefaults.buttonColors(containerColor = LumenPurple)
+                            .testTag("camera_analyze_photo_button")
                     ) {
-                        Icon(Icons.Outlined.UploadFile, contentDescription = null)
+                        Icon(Icons.Outlined.UploadFile, contentDescription = null, tint = LumenText)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Analyze Real Image")
+                        Text("Import Photo (Photo Picker)", color = LumenText)
                     }
                 }
             }
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+private fun decodeSampledFile(file: File, maxDimension: Int): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val longest = max(bounds.outWidth, bounds.outHeight)
+        if (longest <= 0) return null
+        var sample = 1
+        while (longest / sample > maxDimension) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeFile(file.absolutePath, opts)
+    } catch (_: Throwable) {
+        null
     }
 }
 

@@ -29,7 +29,10 @@ data class CameraHardwareInfo(
     val pixelArrayHeight: Int? = null,
     val horizontalFovDeg: Double? = null,
     val verticalFovDeg: Double? = null,
-    val aeFpsRanges: List<String> = emptyList()
+    val aeFpsRanges: List<String> = emptyList(),
+    val minFocusDistanceDiopters: Float? = null,
+    val hyperfocalDistanceDiopters: Float? = null,
+    val opticalStabilizationAvailable: Boolean = false
 )
 
 data class SensorHardwareInfo(
@@ -59,6 +62,7 @@ data class DeviceDiagnosticsReport(
     val cameras: List<CameraHardwareInfo>,
     val sensors: List<SensorHardwareInfo>,
     val networkInfo: NetworkDiagnosticsInfo? = null,
+    val physicalPlacementNote: String = "Physical millimeter spacing between rear LED flash, rear camera lens, and front display is NOT exposed by Android Camera2/DisplayManager APIs.",
     val projectionRealityNote: String
 )
 
@@ -112,7 +116,7 @@ class HardwareDiagnosticsService(
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val bounds = windowManager.maximumWindowMetrics.bounds
             val density = context.resources.displayMetrics.densityDpi
-            val refresh = runCatching { context.display?.refreshRate }.getOrNull() ?: 60f
+            val refresh = runCatching { context.display.refreshRate }.getOrNull() ?: 60f
             DisplayInfo(bounds.width(), bounds.height(), density, refresh)
         } else {
             val metrics = DisplayMetrics()
@@ -177,6 +181,10 @@ class HardwareDiagnosticsService(
                 val fpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
                     ?.map { "[${it.lower},${it.upper}]" }
                     .orEmpty()
+                val minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+                val hyperfocal = chars.get(CameraCharacteristics.LENS_INFO_HYPERFOCAL_DISTANCE)
+                val oisModes = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                val hasOis = oisModes?.any { it == CameraCharacteristics.LENS_OPTICAL_STABILIZATION_MODE_ON } == true
 
                 CameraHardwareInfo(
                     cameraId = id,
@@ -193,7 +201,10 @@ class HardwareDiagnosticsService(
                     pixelArrayHeight = pixelArray?.height,
                     horizontalFovDeg = hFov,
                     verticalFovDeg = vFov,
-                    aeFpsRanges = fpsRanges
+                    aeFpsRanges = fpsRanges,
+                    minFocusDistanceDiopters = minFocus,
+                    hyperfocalDistanceDiopters = hyperfocal,
+                    opticalStabilizationAvailable = hasOis
                 )
             } catch (_: Exception) {
                 null

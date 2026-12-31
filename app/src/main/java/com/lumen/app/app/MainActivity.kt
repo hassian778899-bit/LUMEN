@@ -14,20 +14,29 @@ import com.lumen.app.ui.theme.LumenBlack
 import com.lumen.app.ui.theme.LumenTheme
 
 class MainActivity : ComponentActivity() {
+    private lateinit var appContainer: AppContainer
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
-        val container = (application as LumenApplication).container
+        appContainer = (application as LumenApplication).container
 
         setContent {
             LumenTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = LumenBlack) {
-                    LumenAppShell(container = container)
+                    LumenAppShell(container = appContainer)
                 }
             }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::appContainer.isInitialized) {
+            appContainer.flashlightService.stopIlluminationSession("App moved to background")
         }
     }
 }

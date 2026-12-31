@@ -5,5 +5,8 @@ enum class DisplayPattern(val label: String) {
     ANSI("ANSI"),
     WHITE("White"),
     BLACK("Black"),
+    RED("Red"),
+    GREEN("Green"),
+    BLUE("Blue"),
     GRID("Grid")
 }

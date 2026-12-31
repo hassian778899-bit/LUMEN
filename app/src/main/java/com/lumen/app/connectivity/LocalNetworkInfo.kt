@@ -124,7 +124,7 @@ class LocalNetworkInspector(private val context: Context) {
             ipv4 == null -> "No active LAN IPv4 detected. Connect phone and laptop to the same Wi-Fi/hotspot or use USB + adb reverse."
             isVpn -> "VPN detected. Disable VPN if the laptop cannot reach the phone over local Wi-Fi."
             isCellular && !isWifi -> "Phone appears to be on cellular data. Use Wi-Fi, hotspot, or USB adb reverse for local streaming."
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && wifiFreqMhz != null && wifiFreqMhz!! < 3000 ->
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (wifiFreqMhz ?: Int.MAX_VALUE) < 3000 ->
                 "2.4 GHz Wi-Fi detected. 5 GHz Wi-Fi or USB adb reverse provides lower latency."
             else -> "Local interface ready. Streaming stays on the local network with no cloud relay."
         }

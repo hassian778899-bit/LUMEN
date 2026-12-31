@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ExperimentEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class LumenDatabase : RoomDatabase() {
@@ -32,6 +32,19 @@ abstract class LumenDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE experiments ADD COLUMN observationClass TEXT NOT NULL DEFAULT 'NOT_APPLICABLE'")
+                db.execSQL("ALTER TABLE experiments ADD COLUMN photoPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE experiments ADD COLUMN architectureId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE experiments ADD COLUMN durationMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE experiments ADD COLUMN batteryStartPct INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE experiments ADD COLUMN batteryEndPct INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE experiments ADD COLUMN tempStartC REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE experiments ADD COLUMN tempEndC REAL NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): LumenDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -39,7 +52,7 @@ abstract class LumenDatabase : RoomDatabase() {
                     LumenDatabase::class.java,
                     "lumen_lab.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

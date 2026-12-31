@@ -104,4 +104,47 @@ class FeasibilityModelTest {
             com.lumen.app.data.db.ExperimentOutcome.fromStored("UNKNOWN_OLD_VALUE")
         )
     }
+
+    @Test
+    fun architectureEngine_enforcesHonestStatusesAnd30sSafetyCap() {
+        assertEquals(30_000L, SafetyPolicy.clampContinuousTorchMs(120_000L))
+        assertEquals(50L, SafetyPolicy.clampContinuousTorchMs(1L))
+
+        val obsClasses = com.lumen.app.data.db.ObservationClass.entries
+        assertEquals(1, obsClasses.count { it.countsAsProjection })
+        assertTrue(com.lumen.app.data.db.ObservationClass.RECOGNIZABLE_ENLARGED_IMAGE.countsAsProjection)
+        assertFalse(com.lumen.app.data.db.ObservationClass.PROJECTED_LIGHT_PATTERN.countsAsProjection)
+
+        val archs = FeasibilityModel.buildArchitectureEvaluations(
+            hasRearFlash = true,
+            supportsTorchStrength = false,
+            screenWidthPx = 1080,
+            screenHeightPx = 2280,
+            rearFocalLengthMm = 3.5f,
+            rearAperture = 2.2f,
+            rearFovDeg = 72.0,
+            supportsUsbHost = true
+        )
+        assertEquals(4, archs.size)
+        assertTrue(archs.none { it.status == FeasibilityStatus.EXPERIMENTALLY_DEMONSTRATED })
+        assertEquals(FeasibilityStatus.PHYSICALLY_INFEASIBLE, archs[0].status) // Path A
+        assertEquals(FeasibilityStatus.REQUIRES_ADDITIONAL_HARDWARE, archs[1].status) // Path B
+        assertEquals(FeasibilityStatus.PHYSICALLY_INFEASIBLE, archs[2].status) // Path C
+        assertEquals(FeasibilityStatus.REQUIRES_ADDITIONAL_HARDWARE, archs[3].status) // Path D
+        assertTrue(archs.all { it.missingComponents.isNotBlank() && it.spatialModulation.isNotBlank() })
+
+        val promoted = FeasibilityModel.buildArchitectureEvaluations(
+            hasRearFlash = true,
+            supportsTorchStrength = false,
+            screenWidthPx = 1080,
+            screenHeightPx = 2280,
+            rearFocalLengthMm = 3.5f,
+            rearAperture = 2.2f,
+            rearFovDeg = 72.0,
+            supportsUsbHost = true,
+            demonstratedArchitectureIds = setOf("path_b")
+        )
+        assertEquals(FeasibilityStatus.EXPERIMENTALLY_DEMONSTRATED, promoted[1].status)
+        assertEquals(FeasibilityStatus.PHYSICALLY_INFEASIBLE, promoted[0].status)
+    }
 }

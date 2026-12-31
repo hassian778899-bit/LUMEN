@@ -98,7 +98,8 @@ import kotlin.math.max
 fun ConnectScreen(
     senderServer: EmbeddedSenderServer,
     bluetoothService: BluetoothControlService,
-    usbService: UsbDiagnosticsService
+    usbService: UsbDiagnosticsService,
+    onOpenOptics: () -> Unit = {}
 ) {
     val telemetry by senderServer.telemetry.collectAsStateWithLifecycle()
     val rawFrame by senderServer.latestFrame.collectAsStateWithLifecycle()
@@ -551,36 +552,60 @@ fun ConnectScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { showFullscreen = true },
-                                enabled = latestBitmap != null,
-                                colors = ButtonDefaults.buttonColors(containerColor = LumenPurple),
-                                modifier = Modifier.testTag("connect_fullscreen_button")
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Full Screen")
+                                Button(
+                                    onClick = { showFullscreen = true },
+                                    enabled = latestBitmap != null,
+                                    colors = ButtonDefaults.buttonColors(containerColor = LumenPurple),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("connect_fullscreen_button")
+                                ) {
+                                    Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Full Screen", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenOptics,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("connect_open_optics_button")
+                                ) {
+                                    Text("Optics Mode", color = LumenPurple, maxLines = 1)
+                                }
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch(Dispatchers.IO) {
-                                        senderServer.setRemotePaused(!telemetry.isPaused)
-                                    }
-                                },
-                                modifier = Modifier.testTag("connect_pause_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(if (telemetry.isPaused) "Resume" else "Pause", color = LumenText)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch(Dispatchers.IO) {
-                                        senderServer.disconnectPeer()
-                                    }
-                                },
-                                modifier = Modifier.testTag("connect_disconnect_peer_button")
-                            ) {
-                                Text("Kick", color = LumenError)
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            senderServer.setRemotePaused(!telemetry.isPaused)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("connect_pause_button")
+                                ) {
+                                    Text(if (telemetry.isPaused) "Resume" else "Pause", color = LumenText, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            senderServer.disconnectPeer()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("connect_disconnect_peer_button")
+                                ) {
+                                    Text("Kick", color = LumenError, maxLines = 1)
+                                }
                             }
                         }
                     }

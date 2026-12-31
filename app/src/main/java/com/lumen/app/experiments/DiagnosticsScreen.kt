@@ -108,6 +108,11 @@ fun DiagnosticsScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
+                        report.physicalPlacementNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LumenWarning
+                    )
+                    Text(
                         "Safe check: diagnostics read static system metadata only and never activate the camera or flashlight.",
                         style = MaterialTheme.typography.labelSmall,
                         color = LumenMuted
@@ -234,6 +239,13 @@ fun DiagnosticsScreen(
                             Text("Sensor: $sensorStr · Array: $pixelStr", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
                             Text("FOV: $fovStr", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono), color = Color(0xFF22D3EE))
                             Text("AE FPS: $fpsStr", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono), color = LumenMuted)
+                            val minFocusStr = cam.minFocusDistanceDiopters?.let { "%.2f D".format(it) } ?: "Unreported"
+                            val hyperStr = cam.hyperfocalDistanceDiopters?.let { "%.2f D".format(it) } ?: "Unreported"
+                            Text(
+                                "Min focus: $minFocusStr · Hyperfocal: $hyperStr · OIS: ${if (cam.opticalStabilizationAvailable) "Yes" else "No"}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                                color = LumenMuted
+                            )
                         }
                     }
                 }

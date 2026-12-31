@@ -17,6 +17,20 @@ enum class ExperimentOutcome(val label: String) {
     }
 }
 
+enum class ObservationClass(val label: String, val countsAsProjection: Boolean) {
+    NOT_APPLICABLE("Not applicable", false),
+    BRIGHT_SPOT("Bright spot", false),
+    FLASHLIGHT_BEAM("Flashlight beam", false),
+    PROJECTED_LIGHT_PATTERN("Projected light pattern", false),
+    RECOGNIZABLE_ENLARGED_IMAGE("Recognizable enlarged image", true);
+
+    companion object {
+        fun fromStored(value: String): ObservationClass {
+            return entries.firstOrNull { it.name == value } ?: NOT_APPLICABLE
+        }
+    }
+}
+
 @Entity(tableName = "experiments")
 data class ExperimentEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -39,5 +53,13 @@ data class ExperimentEntity(
     val outcomeStatus: String = ExperimentOutcome.INCONCLUSIVE.name,
     val errors: String = "",
     val limitations: String = "",
-    val nextRecommended: String = ""
+    val nextRecommended: String = "",
+    val observationClass: String = ObservationClass.NOT_APPLICABLE.name,
+    val photoPath: String = "",
+    val architectureId: String = "",
+    val durationMs: Long = 0L,
+    val batteryStartPct: Int = -1,
+    val batteryEndPct: Int = -1,
+    val tempStartC: Float = 0f,
+    val tempEndC: Float = 0f
 )

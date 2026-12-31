@@ -158,6 +158,9 @@ fun DisplayScreen(
             when (pattern) {
                 DisplayPattern.WHITE -> drawRect(scaleColor(1f, 1f, 1f))
                 DisplayPattern.BLACK -> drawRect(Color.Black)
+                DisplayPattern.RED -> drawRect(scaleColor(1f, 0f, 0f))
+                DisplayPattern.GREEN -> drawRect(scaleColor(0f, 1f, 0f))
+                DisplayPattern.BLUE -> drawRect(scaleColor(0f, 0f, 1f))
                 DisplayPattern.ANSI -> {
                     val cols = 4
                     val rows = 4
@@ -251,8 +254,12 @@ fun DisplayScreen(
                                     dataSource = "Physical Device API",
                                     parametersJson = params.toString(),
                                     measurementsJson = metrics.toString(),
-                                    physicalConstraintNote = "Phone display output only; not a wall projection.",
-                                    conclusion = "Displayed ${pattern.label} calibration pattern at ${levelInt}%."
+                                    physicalConstraintNote = "Direct-view RGB display output only; wide Lambertian emission without focusing lens.",
+                                    conclusion = "Displayed ${pattern.label} calibration pattern at ${levelInt}%.",
+                                    architectureId = "path_b",
+                                    objective = "Evaluate display pixel contrast, color channel purity, and brightness uniformity.",
+                                    hardwareRequired = "Built-in LCD/OLED display panel",
+                                    limitations = "Panel luminance in nits is not exposed by Android WindowManager APIs."
                                 )
                             )
                             savedNote = "Saved ${pattern.label} run to History."

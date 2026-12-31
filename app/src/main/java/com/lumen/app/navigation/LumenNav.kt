@@ -36,6 +36,7 @@ import com.lumen.app.experiments.ExperimentCenterScreen
 import com.lumen.app.experiments.FeasibilityScreen
 import com.lumen.app.experiments.FlashlightScreen
 import com.lumen.app.experiments.HistoryScreen
+import com.lumen.app.optics.ProjectionOpticsScreen
 import com.lumen.app.ui.screens.HomeScreen
 import com.lumen.app.ui.screens.LabHubScreen
 import com.lumen.app.ui.screens.SettingsScreen
@@ -57,6 +58,7 @@ sealed class LumenRoute(val route: String) {
     data object Diagnostics : LumenRoute("lab/diagnostics")
     data object Feasibility : LumenRoute("lab/feasibility")
     data object ExperimentCenter : LumenRoute("lab/experiment_center")
+    data object ProjectionOptics : LumenRoute("lab/optics")
 }
 
 private data class BottomTab(
@@ -136,7 +138,8 @@ fun LumenAppShell(container: AppContainer) {
                 ConnectScreen(
                     senderServer = container.senderServer,
                     bluetoothService = container.bluetoothService,
-                    usbService = container.usbService
+                    usbService = container.usbService,
+                    onOpenOptics = { navController.navigate(LumenRoute.ProjectionOptics.route) }
                 )
             }
             composable(LumenRoute.Lab.route) {
@@ -183,6 +186,10 @@ fun LumenAppShell(container: AppContainer) {
             composable(LumenRoute.Feasibility.route) {
                 FeasibilityScreen(
                     diagnosticsService = container.diagnosticsService,
+                    senderServer = container.senderServer,
+                    flashlightService = container.flashlightService,
+                    repository = container.experimentRepository,
+                    onNavigate = { navController.navigate(it) },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -191,6 +198,13 @@ fun LumenAppShell(container: AppContainer) {
                     diagnosticsService = container.diagnosticsService,
                     repository = container.experimentRepository,
                     onNavigate = { navController.navigate(it) },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(LumenRoute.ProjectionOptics.route) {
+                ProjectionOpticsScreen(
+                    senderServer = container.senderServer,
+                    onOpenConnect = { navController.navigate(LumenRoute.Connect.route) },
                     onBack = { navController.popBackStack() }
                 )
             }
